@@ -463,17 +463,22 @@ h1{margin:0;font-size:20px;font-weight:800;letter-spacing:.2px}
 
 /* 卡片 */
 .grid{display:grid;gap:16px}
-@media(min-width:860px){.grid{grid-template-columns:1fr 1fr;align-items:start}}
+@media(min-width:860px){.grid{grid-template-columns:1fr 1fr;align-items:stretch}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);
-  padding:18px;box-shadow:var(--shadow);backdrop-filter:blur(8px)}
-.card h2{margin:0 0 4px;font-size:15px;font-weight:800;display:flex;align-items:center;gap:8px}
+  padding:18px;box-shadow:var(--shadow);backdrop-filter:blur(8px);
+  display:flex;flex-direction:column}
+.card h2{margin:0 0 4px;font-size:15px;font-weight:800;display:flex;align-items:center;gap:8px;flex:0 0 auto}
 .card h2 .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:0 0 auto}
-.card .desc{margin:0 0 14px;font-size:12.5px;color:var(--muted)}
+.card .desc{margin:0 0 14px;font-size:12.5px;color:var(--muted);flex:0 0 auto}
+/* 左右两张卡片底部对齐：让可增长元素吃掉多余空间 */
+#upForm{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+#rawText{flex:1 1 auto}
 
 /* 拖拽区 */
-.drop{position:relative;display:block;border:2px dashed var(--line);border-radius:14px;
+.drop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  border:2px dashed var(--line);border-radius:14px;
   padding:26px 14px;text-align:center;cursor:pointer;transition:border-color .18s,background .18s,transform .18s;
-  background:var(--bg2)}
+  background:var(--bg2);flex:1 1 auto;min-height:176px}
 .drop:hover{border-color:var(--accent)}
 .drop.over{border-color:var(--accent);background:rgba(37,99,235,.07);transform:scale(.995)}
 .drop input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
@@ -497,7 +502,7 @@ input[type=text]:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 
 textarea{min-height:132px;resize:vertical;line-height:1.55}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;
-  font:inherit;font-weight:700;font-size:15px;padding:13px 18px;border-radius:12px;border:0;
+  font:inherit;font-weight:700;font-size:15px;padding:13px 18px;border-radius:12px;border:1px solid transparent;
   cursor:pointer;transition:transform .12s,box-shadow .2s,opacity .2s;margin-top:14px}
 .btn.primary{color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));
   box-shadow:0 8px 22px rgba(37,99,235,.26)}
@@ -519,6 +524,17 @@ textarea{min-height:132px;resize:vertical;line-height:1.55}
   border:1px solid var(--line);background:var(--bg2);color:var(--fg);cursor:pointer;transition:.15s;white-space:nowrap}
 .copybtn:hover{border-color:var(--accent);color:var(--accent)}
 .copybtn.done{background:var(--okbg);color:var(--ok);border-color:rgba(15,157,88,.4)}
+
+/* 提取码 */
+.pickup{margin-top:16px}
+.pickrow{display:flex;gap:10px;margin-top:12px;align-items:stretch}
+.pickrow input[type=text]{flex:1;min-width:0;font-size:22px;font-weight:800;letter-spacing:.32em;
+  text-align:center;padding:12px 10px 12px 18px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.pickrow .btn{width:auto;flex:0 0 auto;margin:0;padding:0 28px}
+@media(max-width:520px){
+  .pickrow{flex-direction:column}
+  .pickrow .btn{width:100%;padding:13px 18px}
+}
 
 /* 页脚 */
 footer{margin-top:26px;padding-top:16px;border-top:1px solid var(--line);
@@ -612,6 +628,13 @@ function logoMark(): string {
   return `<div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div>`;
 }
 
+// "CN" -> 🇨🇳
+function countryFlag(cc: string): string {
+  if (!/^[A-Za-z]{2}$/.test(cc)) return "";
+  const base = 0x1f1e6;
+  return String.fromCodePoint(...cc.toUpperCase().split("").map((ch) => base + ch.charCodeAt(0) - 65));
+}
+
 function resultBlock(message: string, ok: boolean, link: string): string {
   if (!message) return "";
   const linkHtml = link
@@ -690,6 +713,15 @@ function udHtml(origin: string, env: Env, message = "", ok = true, link = ""): s
       <button class="btn ghost" type="button" id="btnText">发送文本</button>
     </section>
   </main>
+
+  <section class="card pickup">
+    <h2><span class="dot"></span>提取文件</h2>
+    <p class="desc">输入三位数字提取码，直接下载</p>
+    <form id="pickForm" class="pickrow" autocomplete="off">
+      <input id="pickCode" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="000" aria-label="三位数字提取码"/>
+      <button class="btn primary" type="submit">下载</button>
+    </form>
+  </section>
 
   <footer>
     <a href="${base}/hp">使用说明</a>
@@ -874,6 +906,21 @@ function udHtml(origin: string, env: Env, message = "", ok = true, link = ""): s
     });
   }
 
+  // ---- 提取码下载 ----
+  var pickForm = $('pickForm');
+  var pickCode = $('pickCode');
+  if(pickForm && pickCode){
+    pickCode.addEventListener('input', function(){
+      pickCode.value = (pickCode.value || '').replace(/\\D/g, '').slice(0, 3);
+    });
+    pickForm.addEventListener('submit', function(e){
+      e.preventDefault();
+      var code = (pickCode.value || '').trim();
+      if(!/^\\d{3}$/.test(code)){ toast(false, '提取码是三位数字', ''); pickCode.focus(); return; }
+      location.href = BASE + '/s/' + code;
+    });
+  }
+
   // ---- 发送文本 ----
   var btnText = $('btnText');
   if(btnText){
@@ -1047,7 +1094,7 @@ ${copyScript()}`;
   return pageShell("UD Relay · 使用说明", body);
 }
 
-function hcHtml(origin: string, env: Env, stats: Record<string, number | string>): string {
+function hcHtml(origin: string, env: Env, stats: Record<string, any>, client: Record<string, any>): string {
   const bp = basePath(env);
   const base = origin + (bp || "");
   const fmtNum = (n: any) => (typeof n === "number" ? n : "-");
@@ -1064,6 +1111,27 @@ function hcHtml(origin: string, env: Env, stats: Record<string, number | string>
     return `${v.toFixed(2)} ${units[idx]}`;
   };
 
+  const loc = [client.country, client.region, client.city].filter(Boolean).join(" · ") || "未知";
+  const flag = countryFlag(String(client.country || ""));
+  const asnText = client.asn ? `AS${client.asn}${client.org ? " " + client.org : ""}` : "未知";
+  const netText = [client.proto, client.tls, client.colo ? "机房 " + client.colo : "", client.rtt !== null ? "RTT " + client.rtt + "ms" : ""]
+    .filter(Boolean)
+    .join(" · ");
+  const coords = client.lat && client.lon ? `${client.lat}, ${client.lon}` : "";
+
+  const clientRows = [
+    ["IP 地址", client.ip || "未知"],
+    ["位置", `${flag} ${loc}`.trim()],
+    ["运营商", asnText],
+    ["时区", client.timezone || "-"],
+    ["坐标", coords || "-"],
+    ["接入", netText || "-"],
+    ["User-Agent", client.ua || "-"],
+  ]
+    .filter(([, v]) => v && v !== "-")
+    .map(([k, v]) => `<li><span class="k">${k}</span><span class="v">${escapeHtml(String(v))}</span></li>`)
+    .join("");
+
   const body = `<div class="wrap">
   <header class="top">
     <div class="brand">
@@ -1077,6 +1145,17 @@ function hcHtml(origin: string, env: Env, stats: Record<string, number | string>
   </header>
 
   <section class="card">
+    <h2><span class="dot"></span>访问信息</h2>
+    <p class="desc">本次请求在 Cloudflare 边缘看到的信息</p>
+    <ul class="kv">${clientRows}</ul>
+    <div class="linkrow">
+      <input type="text" readonly value="${escapeHtml(client.ip || "")}" onclick="this.select()"/>
+      <button type="button" class="copybtn" data-copy="${escapeHtml(client.ip || "")}">复制 IP</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="dot"></span>运行状态</h2>
     <div class="tiles">
       <div class="tile"><h3>调用次数</h3><div class="val">${fmtNum(stats.hc_calls)}</div><div class="note">hc 自部署以来累计</div></div>
       <div class="tile"><h3>待下载文件</h3><div class="val">${fmtNum(stats.pending_tokens)}</div><div class="note">尚未被消费的一次性链接</div></div>
@@ -1090,7 +1169,8 @@ function hcHtml(origin: string, env: Env, stats: Record<string, number | string>
     <a href="${base}/ud">上传页</a>
     <a href="${base}/hp">使用说明</a>
   </footer>
-</div>`;
+</div>
+${copyScript()}`;
   return pageShell("UD Relay · 健康检查", body);
 }
 
@@ -1147,6 +1227,26 @@ export default {
         }
       } catch {}
 
+      const cf: any = (request as any).cf || {};
+      const client = {
+        ip: getClientIp(request),
+        country: cf.country || "",
+        region: cf.region || "",
+        city: cf.city || "",
+        postal: cf.postalCode || "",
+        timezone: cf.timezone || "",
+        lat: cf.latitude || "",
+        lon: cf.longitude || "",
+        asn: cf.asn || "",
+        org: cf.asOrganization || "",
+        colo: cf.colo || "",
+        proto: cf.httpProtocol || "",
+        tls: cf.tlsVersion || "",
+        rtt: typeof cf.clientTcpRtt === "number" ? cf.clientTcpRtt : null,
+        ua: request.headers.get("User-Agent") || "",
+        ref: request.headers.get("Referer") || "",
+      };
+
       const body = {
         ok: true,
         ts: nowSec(),
@@ -1156,9 +1256,10 @@ export default {
         r2_objects: r2Objects,
         r2_bytes: r2Bytes,
         r2_cached: cached,
+        client,
       };
       if (isBrowser(request)) {
-        return new Response(hcHtml(url.origin, env, body), {
+        return new Response(hcHtml(url.origin, env, body, client), {
           status: 200,
           headers: { "Content-Type": "text/html; charset=utf-8" },
         });
