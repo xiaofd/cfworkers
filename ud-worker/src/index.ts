@@ -539,6 +539,11 @@ textarea{min-height:132px;resize:vertical;line-height:1.55}
 .panel{display:none}
 .panel.active{display:block}
 
+/* 精确位置 */
+.geo{margin-top:18px;padding-top:16px;border-top:1px dashed var(--line)}
+.geotitle{font-weight:800;font-size:13.5px;margin-bottom:4px}
+.geo .btn{width:auto;padding:10px 18px;font-size:13.5px;margin-top:12px}
+
 /* 提取码 */
 .pickup{margin-top:16px}
 .pickrow{display:flex;gap:10px;margin-top:12px;align-items:stretch}
@@ -1066,6 +1071,50 @@ function hcScript(): string {
     if(!ul) return;
     ul.innerHTML = L.map(function(p){ return '<li><span class="k">'+esc(p[0])+'</span><span class="v">'+esc(p[1])+'</span></li>'; }).join('');
   };
+
+  // ---- 精确位置：浏览器定位 + 反查街道地址 ----
+  var geoBtn = document.getElementById('geoBtn');
+  var geoList = document.getElementById('geoList');
+  function renderGeo(pairs){
+    if(!geoList) return;
+    geoList.innerHTML = pairs.filter(function(p){ return p[1]; }).map(function(p){
+      return '<li><span class="k">'+esc(p[0])+'</span><span class="v">'+esc(p[1])+'</span></li>';
+    }).join('');
+  }
+  if(geoBtn){
+    geoBtn.addEventListener('click', function(){
+      if(!navigator.geolocation){ renderGeo([['定位不可用','当前浏览器不支持 Geolocation']]); return; }
+      geoBtn.disabled = true; geoBtn.textContent = '定位中…';
+      renderGeo([['状态','正在请求定位权限…']]);
+      navigator.geolocation.getCurrentPosition(function(pos){
+        var la = pos.coords.latitude.toFixed(6);
+        var lo = pos.coords.longitude.toFixed(6);
+        var acc = Math.round(pos.coords.accuracy || 0);
+        renderGeo([['纬度',la],['经度',lo],['精度','±'+acc+' 米'],['地址','正在反查…']]);
+        geoBtn.disabled = false; geoBtn.textContent = '重新定位';
+        var q = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=zh-CN&lat='+la+'&lon='+lo;
+        fetch(q).then(function(r){ return r.json(); }).then(function(d){
+          var a = d.address || {};
+          renderGeo([
+            ['纬度',la],['经度',lo],['精度','±'+acc+' 米'],
+            ['国家',[a.country, a.country_code?('('+a.country_code.toUpperCase()+')'):''].filter(Boolean).join(' ')],
+            ['省/州',a.state||a.province||''],
+            ['城市',a.city||a.town||a.municipality||a.county||''],
+            ['区/街道',a.city_district||a.suburb||a.district||a.borough||''],
+            ['道路',[a.road, a.house_number].filter(Boolean).join(' ')],
+            ['邮编',a.postcode||''],
+            ['完整地址',d.display_name||'']
+          ]);
+        }).catch(function(){
+          renderGeo([['纬度',la],['经度',lo],['精度','±'+acc+' 米'],['地址','反查失败（网络或服务不可用）']]);
+        });
+      }, function(err){
+        geoBtn.disabled = false; geoBtn.textContent = '使用浏览器定位';
+        var msg = err.code === 1 ? '权限被拒绝' : (err.code === 2 ? '位置不可用' : '定位超时');
+        renderGeo([['定位失败', msg + '（' + err.message + '）']]);
+      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    });
+  }
 })();
 </script>`;
 }
@@ -1269,11 +1318,18 @@ function hcHtml(origin: string, env: Env, stats: Record<string, any>, client: Re
     </div>
 
     <div class="panel" id="p-client">
-      <p class="desc">Cloudflare 边缘看到的本次请求信息</p>
+      <p class="desc">Cloudflare 边缘看到的本次请求信息（IP 定位精度只到城市）</p>
       <ul class="kv">${clientRows}</ul>
       <div class="linkrow">
         <input type="text" readonly value="${escapeHtml(client.ip || "")}" onclick="this.select()"/>
         <button type="button" class="copybtn" data-copy="${escapeHtml(client.ip || "")}">复制 IP</button>
+      </div>
+
+      <div class="geo">
+        <div class="geotitle">精确位置（可选）</div>
+        <p class="desc" style="margin-bottom:0">IP 只能定位到城市。点下面的按钮用浏览器定位（GPS/WiFi），可以拿到街道级地址；需要授权，结果只在本地显示。</p>
+        <button type="button" class="btn ghost" id="geoBtn">使用浏览器定位</button>
+        <ul class="kv" id="geoList"></ul>
       </div>
     </div>
 
