@@ -520,10 +520,24 @@ textarea{min-height:132px;resize:vertical;line-height:1.55}
 /* 链接行 */
 .linkrow{display:flex;gap:8px;margin-top:10px}
 .linkrow input{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+/* 结果链接：整段换行显示，窄屏也不会被截断 */
+.linkbox{display:flex;gap:8px;margin-top:10px;align-items:flex-start}
+.linktext{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:12.5px;line-height:1.65;word-break:break-all;background:var(--bg2);border:1px solid var(--line);
+  border-radius:10px;padding:10px 12px;user-select:all;-webkit-user-select:all}
+.linkbox .copybtn{padding:10px 16px;align-self:flex-start}
 .copybtn{flex:0 0 auto;width:auto;margin:0;padding:0 16px;font-size:14px;font-weight:700;border-radius:12px;
   border:1px solid var(--line);background:var(--bg2);color:var(--fg);cursor:pointer;transition:.15s;white-space:nowrap}
 .copybtn:hover{border-color:var(--accent);color:var(--accent)}
 .copybtn.done{background:var(--okbg);color:var(--ok);border-color:rgba(15,157,88,.4)}
+
+/* tab */
+.tabs{display:flex;gap:4px;margin:-2px 0 16px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{appearance:none;background:none;border:0;border-bottom:2px solid transparent;padding:10px 14px;
+  font:inherit;font-size:13.5px;font-weight:700;color:var(--muted);cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+.panel{display:none}
+.panel.active{display:block}
 
 /* 提取码 */
 .pickup{margin-top:16px}
@@ -635,11 +649,21 @@ function countryFlag(cc: string): string {
   return String.fromCodePoint(...cc.toUpperCase().split("").map((ch) => base + ch.charCodeAt(0) - 65));
 }
 
+const CONTINENT_NAME: Record<string, string> = {
+  AF: "非洲",
+  AN: "南极洲",
+  AS: "亚洲",
+  EU: "欧洲",
+  NA: "北美洲",
+  OC: "大洋洲",
+  SA: "南美洲",
+};
+
 function resultBlock(message: string, ok: boolean, link: string): string {
   if (!message) return "";
   const linkHtml = link
-    ? `<div class="linkrow">
-        <input type="text" readonly value="${escapeHtml(link)}" onclick="this.select()"/>
+    ? `<div class="linkbox">
+        <div class="linktext">${escapeHtml(link)}</div>
         <button type="button" class="copybtn" data-copy="${escapeHtml(link)}">复制</button>
       </div>
       <div class="hint" style="margin-top:8px">下载一次后失效；支持多线程 / 断点续传，中途断开不算消耗。</div>`
@@ -763,12 +787,12 @@ function udHtml(origin: string, env: Env, message = "", ok = true, link = ""): s
     box.className = 'result ' + (ok ? 'ok' : 'err');
     box.querySelector('.ico').textContent = ok ? '✓' : '!';
     box.querySelector('.txt').textContent = title;
-    var row = box.querySelector('.linkrow');
+    var row = box.querySelector('.linkbox');
     if(url){
       if(!row){
         row = document.createElement('div');
-        row.className = 'linkrow';
-        row.innerHTML = '<input type="text" readonly onclick="this.select()"/><button type="button" class="copybtn">复制</button>';
+        row.className = 'linkbox';
+        row.innerHTML = '<div class="linktext"></div><button type="button" class="copybtn">复制</button>';
         box.appendChild(row);
         var hint = document.createElement('div');
         hint.className = 'hint';
@@ -776,12 +800,12 @@ function udHtml(origin: string, env: Env, message = "", ok = true, link = ""): s
         hint.textContent = '下载一次后失效；支持多线程 / 断点续传，中途断开不算消耗。';
         box.appendChild(hint);
       }
-      row.querySelector('input').value = url;
+      row.querySelector('.linktext').textContent = url;
       row.querySelector('.copybtn').setAttribute('data-copy', url);
       row.hidden = false;
     } else if(row){ row.hidden = true; }
     box.hidden = false;
-    box.scrollIntoView({behavior:'smooth', block:'nearest'});
+    box.scrollIntoView({behavior:'smooth', block:'start'});
   }
 
   function copyText(text, btn){
@@ -973,6 +997,79 @@ function copyScript(): string {
 </script>`;
 }
 
+// 健康页：tab 切换 + 浏览器指纹采集
+function hcScript(): string {
+  return `<script>
+(function(){
+  var tabs = document.querySelectorAll('.tab');
+  function show(id){
+    for(var i=0;i<tabs.length;i++){ tabs[i].classList.toggle('active', tabs[i].getAttribute('data-p')===id); }
+    var ps = document.querySelectorAll('.panel');
+    for(var j=0;j<ps.length;j++){ ps[j].classList.toggle('active', ps[j].id==='p-'+id); }
+  }
+  for(var k=0;k<tabs.length;k++){
+    (function(t){
+      t.addEventListener('click', function(){
+        var id=t.getAttribute('data-p');
+        show(id);
+        if(id==='fp' && window.__fillFp) window.__fillFp();
+      });
+    })(tabs[k]);
+  }
+
+  var filled=false;
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function add(L,k,v){ if(v===undefined||v===null||v==='') return; L.push([k,String(v)]); }
+
+  window.__fillFp = function(){
+    if(filled) return; filled=true;
+    var L=[];
+    try{
+      add(L,'屏幕', screen.width+' × '+screen.height+' @'+window.devicePixelRatio+'x');
+      add(L,'可用区域', screen.availWidth+' × '+screen.availHeight);
+      add(L,'窗口', window.innerWidth+' × '+window.innerHeight);
+      add(L,'颜色深度', screen.colorDepth+' bit');
+      add(L,'语言', (navigator.languages||[navigator.language]).join(', '));
+      add(L,'平台', navigator.platform);
+      var uad=navigator.userAgentData;
+      if(uad && uad.brands){ add(L,'UA 品牌', uad.brands.map(function(b){return b.brand+' '+b.version}).join(' / ')); add(L,'移动设备', uad.mobile?'是':'否'); }
+      add(L,'CPU 核心', navigator.hardwareConcurrency);
+      add(L,'设备内存', navigator.deviceMemory?navigator.deviceMemory+' GB':'');
+      add(L,'触摸点', navigator.maxTouchPoints);
+      add(L,'Cookie', navigator.cookieEnabled?'启用':'禁用');
+      add(L,'时区', Intl.DateTimeFormat().resolvedOptions().timeZone);
+      var off=-new Date().getTimezoneOffset()/60;
+      add(L,'UTC 偏移', 'UTC'+(off>=0?'+':'')+off);
+      add(L,'本地时间', new Date().toString());
+      add(L,'页面来源', document.referrer||'直接访问');
+      var cn=navigator.connection;
+      if(cn){ add(L,'网络', (cn.effectiveType||'-')+' · '+(cn.downlink||'-')+'Mbps · RTT '+(cn.rtt||'-')+'ms'); }
+      var c=document.createElement('canvas');
+      var gl=c.getContext('webgl')||c.getContext('experimental-webgl');
+      if(gl){
+        add(L,'WebGL', gl.getParameter(gl.VERSION));
+        var dbg=gl.getExtension('WEBGL_debug_renderer_info');
+        if(dbg){ add(L,'显卡', gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)); add(L,'显卡厂商', gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL)); }
+      }
+      var cc=document.createElement('canvas'); cc.width=240; cc.height=60;
+      var ctx=cc.getContext('2d');
+      if(ctx){
+        ctx.textBaseline='top'; ctx.font='14px Arial';
+        ctx.fillStyle='#f60'; ctx.fillRect(0,0,240,60);
+        ctx.fillStyle='#069'; ctx.fillText('UD Relay 指纹', 4, 10);
+        var d=cc.toDataURL();
+        var h=0; for(var i=0;i<d.length;i++){ h=((h<<5)-h+d.charCodeAt(i))|0; }
+        add(L,'Canvas 指纹', (h>>>0).toString(16));
+      }
+    }catch(e){ add(L,'采集异常', e.message); }
+    var ul=document.getElementById('fpList');
+    if(!ul) return;
+    ul.innerHTML = L.map(function(p){ return '<li><span class="k">'+esc(p[0])+'</span><span class="v">'+esc(p[1])+'</span></li>'; }).join('');
+  };
+})();
+</script>`;
+}
+
 function helpPageHtml(origin: string, env: Env): string {
   const c = cfg(env);
   const bp = basePath(env);
@@ -1111,25 +1208,35 @@ function hcHtml(origin: string, env: Env, stats: Record<string, any>, client: Re
     return `${v.toFixed(2)} ${units[idx]}`;
   };
 
-  const loc = [client.country, client.region, client.city].filter(Boolean).join(" · ") || "未知";
   const flag = countryFlag(String(client.country || ""));
+  const loc = [client.country, client.region, client.city].filter(Boolean).join(" · ") || "未知";
   const asnText = client.asn ? `AS${client.asn}${client.org ? " " + client.org : ""}` : "未知";
   const netText = [client.proto, client.tls, client.colo ? "机房 " + client.colo : "", client.rtt !== null ? "RTT " + client.rtt + "ms" : ""]
     .filter(Boolean)
     .join(" · ");
   const coords = client.lat && client.lon ? `${client.lat}, ${client.lon}` : "";
 
-  const clientRows = [
-    ["IP 地址", client.ip || "未知"],
+  const rows: [string, string][] = [
+    ["IP 地址", client.ip || ""],
     ["位置", `${flag} ${loc}`.trim()],
+    ["国家/地区代码", [client.country, client.regionCode].filter(Boolean).join(" / ")],
+    ["城市 / 邮编", [client.city, client.postal].filter(Boolean).join(" / ")],
+    ["大洲", (CONTINENT_NAME[client.continent] || client.continent) + (client.eu ? "（欧盟）" : "")],
     ["运营商", asnText],
-    ["时区", client.timezone || "-"],
-    ["坐标", coords || "-"],
-    ["接入", netText || "-"],
-    ["User-Agent", client.ua || "-"],
-  ]
-    .filter(([, v]) => v && v !== "-")
-    .map(([k, v]) => `<li><span class="k">${k}</span><span class="v">${escapeHtml(String(v))}</span></li>`)
+    ["时区", client.timezone],
+    ["坐标", coords],
+    ["接入协议", netText],
+    ["TLS 加密套件", client.cipher],
+    ["请求优先级", client.priority],
+    ["Accept-Encoding", client.acceptEnc],
+    ["机器人评分", client.score !== null ? `${client.score} / 100` : ""],
+    ["验证机器人", [client.verifiedBot, client.botCategory].filter(Boolean).join(" ")],
+    ["User-Agent", client.ua],
+    ["Referer", client.ref],
+  ];
+  const clientRows = rows
+    .filter(([, v]) => v && String(v).trim())
+    .map(([k, v]) => `<li><span class="k">${escapeHtml(k)}</span><span class="v">${escapeHtml(String(v))}</span></li>`)
     .join("");
 
   const body = `<div class="wrap">
@@ -1145,24 +1252,35 @@ function hcHtml(origin: string, env: Env, stats: Record<string, any>, client: Re
   </header>
 
   <section class="card">
-    <h2><span class="dot"></span>访问信息</h2>
-    <p class="desc">本次请求在 Cloudflare 边缘看到的信息</p>
-    <ul class="kv">${clientRows}</ul>
-    <div class="linkrow">
-      <input type="text" readonly value="${escapeHtml(client.ip || "")}" onclick="this.select()"/>
-      <button type="button" class="copybtn" data-copy="${escapeHtml(client.ip || "")}">复制 IP</button>
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab active" data-p="status">运行状态</button>
+      <button type="button" class="tab" data-p="client">访问信息</button>
+      <button type="button" class="tab" data-p="fp">浏览器指纹</button>
     </div>
-  </section>
 
-  <section class="card">
-    <h2><span class="dot"></span>运行状态</h2>
-    <div class="tiles">
-      <div class="tile"><h3>调用次数</h3><div class="val">${fmtNum(stats.hc_calls)}</div><div class="note">hc 自部署以来累计</div></div>
-      <div class="tile"><h3>待下载文件</h3><div class="val">${fmtNum(stats.pending_tokens)}</div><div class="note">尚未被消费的一次性链接</div></div>
-      <div class="tile"><h3>待下载体积</h3><div class="val">${fmtBytes(stats.pending_bytes)}</div><div class="note">元数据 size 汇总</div></div>
-      <div class="tile"><h3>R2 对象 / 存储</h3><div class="val">${fmtNum(stats.r2_objects)}</div><div class="note">${fmtBytes(stats.r2_bytes)}</div></div>
+    <div class="panel active" id="p-status">
+      <div class="tiles">
+        <div class="tile"><h3>调用次数</h3><div class="val">${fmtNum(stats.hc_calls)}</div><div class="note">hc 自部署以来累计</div></div>
+        <div class="tile"><h3>待下载文件</h3><div class="val">${fmtNum(stats.pending_tokens)}</div><div class="note">尚未被消费的一次性链接</div></div>
+        <div class="tile"><h3>待下载体积</h3><div class="val">${fmtBytes(stats.pending_bytes)}</div><div class="note">元数据 size 汇总</div></div>
+        <div class="tile"><h3>R2 对象 / 存储</h3><div class="val">${fmtNum(stats.r2_objects)}</div><div class="note">${fmtBytes(stats.r2_bytes)}</div></div>
+      </div>
+      <pre class="code">${escapeHtml(JSON.stringify(stats, null, 2))}</pre>
     </div>
-    <pre class="code">${escapeHtml(JSON.stringify(stats, null, 2))}</pre>
+
+    <div class="panel" id="p-client">
+      <p class="desc">Cloudflare 边缘看到的本次请求信息</p>
+      <ul class="kv">${clientRows}</ul>
+      <div class="linkrow">
+        <input type="text" readonly value="${escapeHtml(client.ip || "")}" onclick="this.select()"/>
+        <button type="button" class="copybtn" data-copy="${escapeHtml(client.ip || "")}">复制 IP</button>
+      </div>
+    </div>
+
+    <div class="panel" id="p-fp">
+      <p class="desc">由浏览器端 JS 采集，仅在本页显示，不会上传</p>
+      <ul class="kv" id="fpList"><li><span class="v">正在采集…</span></li></ul>
+    </div>
   </section>
 
   <footer>
@@ -1170,7 +1288,8 @@ function hcHtml(origin: string, env: Env, stats: Record<string, any>, client: Re
     <a href="${base}/hp">使用说明</a>
   </footer>
 </div>
-${copyScript()}`;
+${copyScript()}
+${hcScript()}`;
   return pageShell("UD Relay · 健康检查", body);
 }
 
@@ -1228,21 +1347,33 @@ export default {
       } catch {}
 
       const cf: any = (request as any).cf || {};
+      const bm: any = cf.botManagement || {};
       const client = {
         ip: getClientIp(request),
         country: cf.country || "",
+        countryName: "",
         region: cf.region || "",
+        regionCode: cf.regionCode || "",
         city: cf.city || "",
         postal: cf.postalCode || "",
+        continent: cf.continent || "",
+        eu: cf.isEUCountry === "1" ? "是" : "",
         timezone: cf.timezone || "",
         lat: cf.latitude || "",
         lon: cf.longitude || "",
+        metro: cf.metroCode || "",
         asn: cf.asn || "",
         org: cf.asOrganization || "",
         colo: cf.colo || "",
         proto: cf.httpProtocol || "",
         tls: cf.tlsVersion || "",
+        cipher: cf.tlsCipher || "",
         rtt: typeof cf.clientTcpRtt === "number" ? cf.clientTcpRtt : null,
+        priority: cf.requestPriority || "",
+        acceptEnc: cf.clientAcceptEncoding || "",
+        score: typeof bm.score === "number" ? bm.score : null,
+        verifiedBot: bm.verifiedBot ? "是" : "",
+        botCategory: cf.verifiedBotCategory || "",
         ua: request.headers.get("User-Agent") || "",
         ref: request.headers.get("Referer") || "",
       };
