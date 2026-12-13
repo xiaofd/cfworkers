@@ -523,16 +523,24 @@ textarea{min-height:132px;resize:vertical;line-height:1.55}
 /* 结果链接：整段换行显示，窄屏也不会被截断 */
 .linkbox{display:flex;gap:8px;margin-top:10px;align-items:flex-start}
 .linktext{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  font-size:12.5px;line-height:1.65;word-break:break-all;background:var(--bg2);border:1px solid var(--line);
-  border-radius:10px;padding:10px 12px;user-select:all;-webkit-user-select:all}
+  font-size:12px;line-height:1.65;word-break:break-all;overflow-wrap:anywhere;
+  background:var(--bg2);border:1px solid var(--line);border-radius:10px;
+  padding:10px 12px;user-select:all;-webkit-user-select:all}
 .linkbox .copybtn{padding:10px 16px;align-self:flex-start}
+/* 手机上让链接独占整行，复制按钮换到下面，彻底避免挤压 */
+@media(max-width:560px){
+  .linkbox{flex-direction:column;align-items:stretch}
+  .linkbox .copybtn{width:100%;padding:10px 12px;margin-top:0}
+}
 .copybtn{flex:0 0 auto;width:auto;margin:0;padding:0 16px;font-size:14px;font-weight:700;border-radius:12px;
   border:1px solid var(--line);background:var(--bg2);color:var(--fg);cursor:pointer;transition:.15s;white-space:nowrap}
 .copybtn:hover{border-color:var(--accent);color:var(--accent)}
 .copybtn.done{background:var(--okbg);color:var(--ok);border-color:rgba(15,157,88,.4)}
 
 /* tab */
-.tabs{display:flex;gap:4px;margin:-2px 0 16px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs{display:flex;gap:4px;margin:-2px 0 16px;border-bottom:1px solid var(--line);
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none}
+.tabs::-webkit-scrollbar{display:none;width:0;height:0}
 .tab{appearance:none;background:none;border:0;border-bottom:2px solid transparent;padding:10px 14px;
   font:inherit;font-size:13.5px;font-weight:700;color:var(--muted);cursor:pointer;white-space:nowrap;margin-bottom:-1px}
 .tab.active{color:var(--accent);border-bottom-color:var(--accent)}
@@ -542,6 +550,7 @@ textarea{min-height:132px;resize:vertical;line-height:1.55}
 /* 精确位置 */
 .geo{margin-top:18px;padding-top:16px;border-top:1px dashed var(--line)}
 .geotitle{font-weight:800;font-size:13.5px;margin-bottom:4px}
+.geobtns{display:flex;gap:8px;flex-wrap:wrap}
 .geo .btn{width:auto;padding:10px 18px;font-size:13.5px;margin-top:12px}
 
 /* 提取码 */
@@ -1003,9 +1012,10 @@ function copyScript(): string {
 }
 
 // 健康页：tab 切换 + 浏览器指纹采集
-function hcScript(): string {
+function hcScript(base: string): string {
   return `<script>
 (function(){
+  var BASE = ${JSON.stringify(base)};
   var tabs = document.querySelectorAll('.tab');
   function show(id){
     for(var i=0;i<tabs.length;i++){ tabs[i].classList.toggle('active', tabs[i].getAttribute('data-p')===id); }
@@ -1072,15 +1082,50 @@ function hcScript(): string {
     ul.innerHTML = L.map(function(p){ return '<li><span class="k">'+esc(p[0])+'</span><span class="v">'+esc(p[1])+'</span></li>'; }).join('');
   };
 
-  // ---- 精确位置：浏览器定位 + 反查街道地址 ----
+  // ---- 精确位置：浏览器定位 → 服务端反查；失败自动退回按 IP ----
   var geoBtn = document.getElementById('geoBtn');
+  var ipBtn = document.getElementById('ipBtn');
   var geoList = document.getElementById('geoList');
   function renderGeo(pairs){
     if(!geoList) return;
-    geoList.innerHTML = pairs.filter(function(p){ return p[1]; }).map(function(p){
+    geoList.innerHTML = pairs.filter(function(p){
+      return p[1] !== undefined && p[1] !== null && String(p[1]).trim() !== '';
+    }).map(function(p){
       return '<li><span class="k">'+esc(p[0])+'</span><span class="v">'+esc(p[1])+'</span></li>';
     }).join('');
   }
+  function rowsFrom(d, extra){
+    var r = (extra || []).slice();
+    if(d.source) r.push(['数据源', d.source + (d.mode === 'ip' ? '（按 IP · 城市级）' : '')]);
+    if(d.country) r.push(['国家', d.country]);
+    if(d.region) r.push(['省/州', d.region]);
+    if(d.city) r.push(['城市', d.city]);
+    if(d.district) r.push(['区/街道', d.district]);
+    if(d.road) r.push(['道路', d.road + (d.house ? ' ' + d.house : '')]);
+    if(d.postal) r.push(['邮编', d.postal]);
+    if(d.isp) r.push(['运营商', d.isp]);
+    if(d.full) r.push(['完整地址', d.full]);
+    return r;
+  }
+  function askGeo(qs){
+    return fetch(BASE + '/geo' + qs, { cache: 'no-store' }).then(function(r){ return r.json(); });
+  }
+
+  if(ipBtn){
+    ipBtn.addEventListener('click', function(){
+      ipBtn.disabled = true; ipBtn.textContent = '查询中…';
+      renderGeo([['状态','正在按 IP 查询…']]);
+      askGeo('').then(function(d){
+        ipBtn.disabled = false; ipBtn.textContent = '按 IP 查询';
+        if(!d.ok){ renderGeo([['查询失败', d.error || '未知错误']]); return; }
+        renderGeo(rowsFrom(d, [['IP', d.ip]]));
+      }).catch(function(e){
+        ipBtn.disabled = false; ipBtn.textContent = '按 IP 查询';
+        renderGeo([['查询失败', e.message]]);
+      });
+    });
+  }
+
   if(geoBtn){
     geoBtn.addEventListener('click', function(){
       if(!navigator.geolocation){ renderGeo([['定位不可用','当前浏览器不支持 Geolocation']]); return; }
@@ -1090,28 +1135,24 @@ function hcScript(): string {
         var la = pos.coords.latitude.toFixed(6);
         var lo = pos.coords.longitude.toFixed(6);
         var acc = Math.round(pos.coords.accuracy || 0);
-        renderGeo([['纬度',la],['经度',lo],['精度','±'+acc+' 米'],['地址','正在反查…']]);
-        geoBtn.disabled = false; geoBtn.textContent = '重新定位';
-        var q = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=zh-CN&lat='+la+'&lon='+lo;
-        fetch(q).then(function(r){ return r.json(); }).then(function(d){
-          var a = d.address || {};
-          renderGeo([
-            ['纬度',la],['经度',lo],['精度','±'+acc+' 米'],
-            ['国家',[a.country, a.country_code?('('+a.country_code.toUpperCase()+')'):''].filter(Boolean).join(' ')],
-            ['省/州',a.state||a.province||''],
-            ['城市',a.city||a.town||a.municipality||a.county||''],
-            ['区/街道',a.city_district||a.suburb||a.district||a.borough||''],
-            ['道路',[a.road, a.house_number].filter(Boolean).join(' ')],
-            ['邮编',a.postcode||''],
-            ['完整地址',d.display_name||'']
-          ]);
-        }).catch(function(){
-          renderGeo([['纬度',la],['经度',lo],['精度','±'+acc+' 米'],['地址','反查失败（网络或服务不可用）']]);
+        var head = [['纬度',la],['经度',lo],['精度','±'+acc+' 米']];
+        renderGeo(head.concat([['状态','正在反查地址…']]));
+        askGeo('?lat='+la+'&lon='+lo).then(function(d){
+          geoBtn.disabled = false; geoBtn.textContent = '重新定位';
+          if(!d.ok){
+            renderGeo(head.concat([['地址','反查失败，可点「按 IP 查询」']]));
+            return;
+          }
+          var extra = d.mode === 'ip' ? head.concat([['说明','地址反查失败，已退回按 IP 查询']]) : head;
+          renderGeo(rowsFrom(d, extra));
+        }).catch(function(e){
+          geoBtn.disabled = false; geoBtn.textContent = '重新定位';
+          renderGeo(head.concat([['地址','反查失败：' + e.message]]));
         });
       }, function(err){
         geoBtn.disabled = false; geoBtn.textContent = '使用浏览器定位';
         var msg = err.code === 1 ? '权限被拒绝' : (err.code === 2 ? '位置不可用' : '定位超时');
-        renderGeo([['定位失败', msg + '（' + err.message + '）']]);
+        renderGeo([['定位失败', msg], ['建议','可点「按 IP 查询」获取城市级位置']]);
       }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
     });
   }
@@ -1327,8 +1368,11 @@ function hcHtml(origin: string, env: Env, stats: Record<string, any>, client: Re
 
       <div class="geo">
         <div class="geotitle">精确位置（可选）</div>
-        <p class="desc" style="margin-bottom:0">IP 只能定位到城市。点下面的按钮用浏览器定位（GPS/WiFi），可以拿到街道级地址；需要授权，结果只在本地显示。</p>
-        <button type="button" class="btn ghost" id="geoBtn">使用浏览器定位</button>
+        <p class="desc" style="margin-bottom:0">IP 只能定位到城市。用浏览器定位（GPS/WiFi）可拿到街道级地址；也可以直接按 IP 查一次（含区县、运营商）。</p>
+        <div class="geobtns">
+          <button type="button" class="btn ghost" id="geoBtn">使用浏览器定位</button>
+          <button type="button" class="btn ghost" id="ipBtn">按 IP 查询</button>
+        </div>
         <ul class="kv" id="geoList"></ul>
       </div>
     </div>
@@ -1345,12 +1389,131 @@ function hcHtml(origin: string, env: Env, stats: Record<string, any>, client: Re
   </footer>
 </div>
 ${copyScript()}
-${hcScript()}`;
+${hcScript(base)}`;
   return pageShell("UD Relay · 健康检查", body);
 }
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+}
+
+// ============================================================================
+// 地理反查：服务端代查，多源兜底（客户端网络到不了 OSM 也不影响）
+// ============================================================================
+
+type GeoResult = {
+  source: string;
+  country?: string;
+  region?: string;
+  city?: string;
+  district?: string;
+  road?: string;
+  house?: string;
+  postal?: string;
+  full?: string;
+  isp?: string;
+  lat?: string;
+  lon?: string;
+};
+
+async function reverseGeo(lat: string, lon: string): Promise<GeoResult | null> {
+  // 1) OpenStreetMap Nominatim（全球，街道级）
+  try {
+    const r = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=zh-CN&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
+      { headers: { "User-Agent": "ud-relay/1.0 (Cloudflare Worker)", Accept: "application/json" } },
+    );
+    if (r.ok) {
+      const d: any = await r.json();
+      const a = d?.address || {};
+      if (d?.display_name) {
+        return {
+          source: "OSM",
+          country: [a.country, a.country_code ? `(${String(a.country_code).toUpperCase()})` : ""].filter(Boolean).join(" "),
+          region: a.state || a.province || a.region || "",
+          city: a.city || a.town || a.municipality || a.county || "",
+          district: a.city_district || a.suburb || a.district || a.borough || a.quarter || "",
+          road: a.road || a.pedestrian || a.neighbourhood || "",
+          house: a.house_number || "",
+          postal: a.postcode || "",
+          full: d.display_name,
+        };
+      }
+    }
+  } catch {}
+
+  // 2) BigDataCloud（免费无 key）
+  try {
+    const r = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&localityLanguage=zh`,
+    );
+    if (r.ok) {
+      const d: any = await r.json();
+      if (d && (d.city || d.locality || d.principalSubdivision)) {
+        return {
+          source: "BigDataCloud",
+          country: d.countryName || d.countryCode || "",
+          region: d.principalSubdivision || "",
+          city: d.city || d.locality || "",
+          district: [d.localityInfo?.administrative?.[3]?.name, d.localityInfo?.administrative?.[4]?.name]
+            .filter(Boolean)
+            .join(" "),
+          postal: d.postcode || "",
+          full: [d.countryName, d.principalSubdivision, d.city, d.locality].filter(Boolean).join(" "),
+        };
+      }
+    }
+  } catch {}
+  return null;
+}
+
+async function ipGeo(ip: string): Promise<GeoResult | null> {
+  // 1) ip-api.com（中文，含区县）
+  try {
+    const r = await fetch(
+      `http://ip-api.com/json/${encodeURIComponent(ip)}?lang=zh-CN&fields=status,country,regionName,city,district,zip,lat,lon,timezone,isp,org,as,query`,
+    );
+    if (r.ok) {
+      const d: any = await r.json();
+      if (d?.status === "success") {
+        return {
+          source: "ip-api",
+          country: d.country || "",
+          region: d.regionName || "",
+          city: d.city || "",
+          district: d.district || "",
+          postal: d.zip || "",
+          isp: d.isp || d.org || d.as || "",
+          lat: String(d.lat ?? ""),
+          lon: String(d.lon ?? ""),
+          full: [d.country, d.regionName, d.city, d.district].filter(Boolean).join(" "),
+        };
+      }
+    }
+  } catch {}
+
+  // 2) ipinfo.io（HTTPS 兜底）
+  try {
+    const r = await fetch(`https://ipinfo.io/${encodeURIComponent(ip)}/json`, { headers: { Accept: "application/json" } });
+    if (r.ok) {
+      const d: any = await r.json();
+      if (d && (d.city || d.region)) {
+        const [la, lo] = String(d.loc || "").split(",");
+        return {
+          source: "ipinfo",
+          country: d.country || "",
+          region: d.region || "",
+          city: d.city || "",
+          postal: d.postal || "",
+          isp: d.org || "",
+          lat: la || "",
+          lon: lo || "",
+          full: [d.country, d.region, d.city].filter(Boolean).join(" "),
+        };
+      }
+    }
+  } catch {}
+  return null;
 }
 
 async function callStateDO(env: Env, payload: any): Promise<Response> {
@@ -1452,6 +1615,28 @@ export default {
         });
       }
       return new Response(`${JSON.stringify(body, null, 2)}\n`, { status: 200, headers: { "Content-Type": "application/json; charset=utf-8" } });
+    }
+
+    // /geo -> 服务端代查地址（客户端网络到不了 OSM 也没关系）
+    if (path === "/geo" && request.method === "GET") {
+      const lat = (url.searchParams.get("lat") || "").trim();
+      const lon = (url.searchParams.get("lon") || "").trim();
+      const ip = getClientIp(request);
+      const out: any = { ok: false, mode: lat && lon ? "coords" : "ip", ip };
+
+      if (lat && lon) {
+        const g = await reverseGeo(lat, lon);
+        if (g) Object.assign(out, g, { ok: true });
+      }
+      if (!out.ok) {
+        const g = await ipGeo(ip);
+        if (g) Object.assign(out, g, { ok: true, mode: "ip" });
+      }
+      if (!out.ok) out.error = "查询源均不可用";
+
+      const gh = new Headers({ "Content-Type": "application/json; charset=utf-8" });
+      noStoreHeaders(gh);
+      return new Response(JSON.stringify(out), { status: 200, headers: gh });
     }
 
     if (path === "/hp" && request.method === "GET") {
