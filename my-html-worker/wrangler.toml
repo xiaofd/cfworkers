@@ -1,0 +1,15 @@
+name = "my-html-worker"
+main = "src/index.js"
+compatibility_date = "2025-12-13"
+
+[[rules]]
+type = "Text"
+globs = ["src/index.html"]
+fallthrough = true
+
+[assets]
+directory = "src"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+not_found_handling = "none"
